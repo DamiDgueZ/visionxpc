@@ -116,6 +116,7 @@ export function calibrateFromHands(hands, currentCalibration = createNeutralCali
  * Reglas:
  * - Palma abierta (4 dedos largos extendidos) -> DETENER prioritario.
  * - Puño cerrado -> NEUTRAL (reposo).
+ * - 3 dedos (índice + medio + anular extendidos; meñique doblado) -> DEMO.
  * - 2 dedos (índice + medio extendidos; anular + meñique doblados) -> SONIDO.
  * - Cuernitos (índice + meñique extendidos; medio + anular doblados) -> LUZ.
  * - Solo índice extendido -> dirección arriba/abajo/izquierda/derecha según mano (Izq = vehículo, Der = garra).
@@ -226,12 +227,17 @@ function classifySingleHand(handSide, metrics, _ref, config, previousGesture) {
         return { gesture: 'HORNS_LIGHT', score: 0.90, ambiguous: false };
     }
 
-    // 4. Dos dedos (índice + medio extendidos, anular + meñique doblados) -> SONIDO
+    // 4. Tres dedos (índice + medio + anular extendidos, meñique doblado) -> DEMO
+    if (metrics.indexExtended && metrics.middleExtended && metrics.ringExtended && metrics.pinkyFlexed) {
+        return { gesture: 'THREE_FINGERS_DEMO', score: 0.90, ambiguous: false };
+    }
+
+    // 5. Dos dedos (índice + medio extendidos, anular + meñique doblados) -> SONIDO
     if (metrics.indexExtended && metrics.middleExtended && metrics.ringFlexed && metrics.pinkyFlexed) {
         return { gesture: 'TWO_FINGERS_SOUND', score: 0.90, ambiguous: false };
     }
 
-    // 5. Solo dedo índice extendido (medio, anular y meñique doblados) -> dirección 4 ejes
+    // 6. Solo dedo índice extendido (medio, anular y meñique doblados) -> dirección 4 ejes
     if (metrics.indexExtended && metrics.middleFlexed && metrics.ringFlexed && metrics.pinkyFlexed) {
         return classifyIndexDirection(handSide, metrics, config, previousGesture);
     }
@@ -241,9 +247,8 @@ function classifySingleHand(handSide, metrics, _ref, config, previousGesture) {
 }
 
 function classifyIndexDirection(handSide, metrics, config, previousGesture) {
-    // En vista espejo: apuntar a la izquierda física del usuario tiene ix > 0 en cámara, así que invertimos X
     const dirX = -metrics.ix;
-    const dirY = metrics.iy; // < 0 es arriba, > 0 es abajo
+    const dirY = metrics.iy;
 
     const prefix = handSide === 'Left' ? 'LEFT_INDEX_' : 'RIGHT_INDEX_';
     const isSameFamily = previousGesture.startsWith(prefix);
@@ -259,7 +264,6 @@ function classifyIndexDirection(handSide, metrics, config, previousGesture) {
         return { gesture: 'NEUTRAL', score: 0.8, ambiguous: false };
     }
 
-    // Zona diagonal muy cerrada -> ambigua
     if (Math.abs(absX - absY) < 0.05 && absX > enterThreshold && absY > enterThreshold) {
         return { gesture: 'AMBIGUOUS', score: 0, ambiguous: true };
     }

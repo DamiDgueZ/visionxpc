@@ -2,6 +2,7 @@ export const CONFIG = Object.freeze({
     API_BASE_URL: 'https://ultra-silver-unblessed.ngrok-free.dev',
     WS_BASE_URL: 'wss://ultra-silver-unblessed.ngrok-free.dev',
     DEFAULT_VEHICLE_ID: 1,
+    DEFAULT_DEMO_ID: 1,
     REQUEST_TIMEOUT_MS: 7000,
     WS_RECONNECT_BASE_MS: 2000,
     WS_RECONNECT_MAX_MS: 15000,
@@ -28,13 +29,15 @@ export const CONFIG = Object.freeze({
         GARRA_ABAJO: 10,
         DERECHA: 11,
         IZQUIERDA: 12,
-        DETENER: 13
+        DETENER: 13,
+        DEMO: 1
     }),
 
     // Correspondencia de gestos:
     // - Palma abierta = DETENER
     // - Índice apuntando (Mano Izq = desplazamiento, Mano Der = garra/rotación)
     // - 2 dedos (índice + medio) = SONIDO
+    // - 3 dedos (índice + medio + anular) = DEMO
     // - Cuernitos (índice + meñique) = LUZ
     GESTURE_TO_KEY: Object.freeze({
         OPEN_PALM_STOP: 'DETENER',
@@ -47,6 +50,7 @@ export const CONFIG = Object.freeze({
         RIGHT_INDEX_LEFT: 'IZQUIERDA',
         RIGHT_INDEX_RIGHT: 'DERECHA',
         TWO_FINGERS_SOUND: 'SONIDO',
+        THREE_FINGERS_DEMO: 'DEMO',
         HORNS_LIGHT: 'LUZ'
     })
 });

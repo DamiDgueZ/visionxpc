@@ -56,7 +56,7 @@ const controller = new CommandController({
         ui.setRequestedCommand(`${commandKey} (#${commandId})`);
 
         if (simulated) {
-            ui.appendLog('INFO', `[SIMULACIÓN LOCAL] ${commandKey} (id_comando=${commandId}) — ${reason}`);
+            ui.appendLog('INFO', `[SIMULACIÓN LOCAL] ${commandKey} (id=${commandId}) — ${reason}`);
             return;
         }
 
@@ -69,6 +69,20 @@ const controller = new CommandController({
         }
 
         try {
+            if (commandKey === 'DEMO') {
+                const demoId = CONFIG.DEFAULT_DEMO_ID || commandId || 1;
+                const resp = await api.request(`/vehiculos/${currentVehicleId}/ejecutar-demo`, {
+                    method: 'POST',
+                    body: { id_demo: Number(demoId), modo_exhibicion: false },
+                    signal: reqController.signal
+                });
+                if (epoch !== controller.requestEpoch && !isPriorityStop) return;
+                ui.setHttpStatus(`HTTP ${resp.status} OK (DEMO #${demoId})`, false);
+                ui.setApiBadge('Disponible', 'success');
+                ui.appendLog('INFO', `Demo #${demoId} solicitada -> HTTP ${resp.status}`);
+                return;
+            }
+
             const resp = await api.sendMoveCommand(currentVehicleId, commandId, 'CV Hand Landmarker', reqController.signal);
             if (epoch !== controller.requestEpoch && !isPriorityStop) {
                 ui.appendLog('WARN', `Respuesta tardía ignorada para ${commandKey} tras cambio de estado/STOP.`);
