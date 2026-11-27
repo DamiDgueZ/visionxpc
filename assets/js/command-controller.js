@@ -133,8 +133,8 @@ export class CommandController {
 
     triggerPriorityStop(reason = 'DETENER prioritario activado') {
         this.requestEpoch += 1;
-        this.candidateGesture = 'BOTH_FISTS';
-        this.stableGesture = 'BOTH_FISTS';
+        this.candidateGesture = 'OPEN_PALM_STOP';
+        this.stableGesture = 'OPEN_PALM_STOP';
         this.activeCommandKey = 'DETENER';
 
         if (this.lastDispatchedKey !== 'DETENER') {
@@ -158,11 +158,11 @@ export class CommandController {
         const commandKey = evaluation?.commandKey || null;
         const isLossOrAmbiguous = gesture === 'NO_HANDS' || gesture === 'AMBIGUOUS' || gesture === 'CONFLICT_BOTH_ACTIVE' || evaluation?.ambiguous;
 
-        // 1. Prioridad inmediata: ambos puños
-        if (gesture === 'BOTH_FISTS') {
+        // 1. Prioridad inmediata: palma abierta -> DETENER
+        if (gesture === 'OPEN_PALM_STOP') {
             this.lossOrAmbiguousSinceMs = null;
             this.stopSentForCurrentLoss = false;
-            this.triggerPriorityStop('Ambos puños detectados -> DETENER');
+            this.triggerPriorityStop('Palma abierta detectada -> DETENER');
             return;
         }
 
@@ -208,7 +208,7 @@ export class CommandController {
                 this.activeCommandKey = 'DETENER';
                 if (this.lastDispatchedKey !== null && this.lastDispatchedKey !== 'DETENER') {
                     this.lastDispatchedKey = 'DETENER';
-                    this.dispatch('DETENER', 'Manos en posición neutral -> DETENER', false);
+                    this.dispatch('DETENER', 'Mano en reposo (puño) -> DETENER', false);
                 }
                 return;
             }

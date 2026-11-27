@@ -1,9 +1,7 @@
 import { CONFIG } from './config.js';
 
 function dist2D(a, b) {
-    const dx = (a.x - b.x);
-    const dy = (a.y - b.y);
-    return Math.hypot(dx, dy);
+    return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 function angleBetween(a, b, c) {
@@ -20,56 +18,81 @@ function angleBetween(a, b, c) {
 
 /**
  * Extrae métricas geométricas normalizadas de una mano (21 landmarks).
- * Puntos clave: 0 muñeca, 4 punta pulgar, 5/6/8 índice, 9/10/12 medio, 13/14/16 anular, 17/18/20 meñique.
+ * Puntos clave: 0 muñeca, 4 pulgar, 5..8 índice, 9..12 medio, 13..16 anular, 17..20 meñique.
  */
-export function extractHandMetrics(landmarks) {
+export function extractHandMetrics(landmarks, config = CONFIG) {
     if (!Array.isArray(landmarks) || landmarks.length < 21) {
         return null;
     }
 
     const wrist = landmarks[0];
+    const indexMcp = landmarks[5];
+    const indexTip = landmarks[8];
     const middleMcp = landmarks[9];
+
     const palmLength = Math.max(dist2D(wrist, middleMcp), 1e-4);
 
-    // Vector normalizado 0 -> 9 (en coordenadas de cámara)
+    // Vector normalizado 0 -> 9 (orientación de palma)
     const vx = (middleMcp.x - wrist.x) / palmLength;
     const vy = (middleMcp.y - wrist.y) / palmLength;
 
-    // Ángulos PIP de los 4 dedos largos (180° = extendido, < 95° = flexionado)
+    // Vector normalizado del dedo índice (5 -> 8) para dirección al apuntar
+    const indexLen = Math.max(dist2D(indexMcp, indexTip), 1e-4);
+    const ix = (indexTip.x - indexMcp.x) / indexLen;
+    const iy = (indexTip.y - indexMcp.y) / indexLen;
+
+    // Ángulos PIP de los 4 dedos largos
     const indexAngle = angleBetween(landmarks[5], landmarks[6], landmarks[8]);
     const middleAngle = angleBetween(landmarks[9], landmarks[10], landmarks[12]);
     const ringAngle = angleBetween(landmarks[13], landmarks[14], landmarks[16]);
     const pinkyAngle = angleBetween(landmarks[17], landmarks[18], landmarks[20]);
 
-    const fingersFlexed = [indexAngle, middleAngle, ringAngle, pinkyAngle].filter(a => a < 105).length;
-    const fingersExtended = [indexAngle, middleAngle, ringAngle, pinkyAngle].filter(a => a > 148).length;
+    const extAngle = config.FINGER_EXTENDED_ANGLE ?? 145;
+    const flexAngle = config.FINGER_FLEXED_ANGLE ?? 118;
 
-    // Distancia pulgar (4) - índice (8) normalizada por longitud de palma (0-9)
-    const pinchRatio = dist2D(landmarks[4], landmarks[8]) / palmLength;
+    const indexExtended = indexAngle >= extAngle && dist2D(wrist, indexTip) > dist2D(wrist, landmarks[6]);
+    const middleExtended = middleAngle >= extAngle && dist2D(wrist, landmarks[12]) > dist2D(wrist, landmarks[10]);
+    const ringExtended = ringAngle >= extAngle && dist2D(wrist, landmarks[16]) > dist2D(wrist, landmarks[14]);
+    const pinkyExtended = pinkyAngle >= extAngle && dist2D(wrist, landmarks[20]) > dist2D(wrist, landmarks[18]);
 
-    // Índice de cierre promedio (0 = abierta, 1 = puño cerrado)
-    const avgAngle = (indexAngle + middleAngle + ringAngle + pinkyAngle) / 4;
-    const curlScore = Math.min(1, Math.max(0, (175 - avgAngle) / 115));
+    const indexFlexed = indexAngle <= flexAngle;
+    const middleFlexed = middleAngle <= flexAngle;
+    const ringFlexed = ringAngle <= flexAngle;
+    const pinkyFlexed = pinkyAngle <= flexAngle;
+
+    const extendedCount = [indexExtended, middleExtended, ringExtended, pinkyExtended].filter(Boolean).length;
+    const flexedCount = [indexFlexed, middleFlexed, ringFlexed, pinkyFlexed].filter(Boolean).length;
+
+    const pinchRatio = dist2D(landmarks[4], indexTip) / palmLength;
 
     return {
         palmLength,
         vx,
         vy,
+        ix,
+        iy,
         indexAngle,
         middleAngle,
         ringAngle,
         pinkyAngle,
-        fingersFlexed,
-        fingersExtended,
-        pinchRatio,
-        curlScore
+        indexExtended,
+        middleExtended,
+        ringExtended,
+        pinkyExtended,
+        indexFlexed,
+        middleFlexed,
+        ringFlexed,
+        pinkyFlexed,
+        extendedCount,
+        flexedCount,
+        pinchRatio
     };
 }
 
 export function createNeutralCalibration() {
     return {
-        Left: { vx: 0, vy: -1 },
-        Right: { vx: 0, vy: -1 }
+        Left: { ix: 0, iy: -1 },
+        Right: { ix: 0, iy: -1 }
     };
 }
 
@@ -82,7 +105,7 @@ export function calibrateFromHands(hands, currentCalibration = createNeutralCali
         const metrics = extractHandMetrics(h.landmarks);
         if (!metrics) continue;
         if (h.hand === 'Left' || h.hand === 'Right') {
-            next[h.hand] = { vx: metrics.vx, vy: metrics.vy };
+            next[h.hand] = { ix: metrics.ix, iy: metrics.iy };
         }
     }
     return next;
@@ -90,7 +113,12 @@ export function calibrateFromHands(hands, currentCalibration = createNeutralCali
 
 /**
  * Función pura del motor de gestos.
- * Recibe manos detectadas, calibración, umbral/configuración y gesto previo (para histéresis).
+ * Reglas:
+ * - Palma abierta (4 dedos largos extendidos) -> DETENER prioritario.
+ * - Puño cerrado -> NEUTRAL (reposo).
+ * - 2 dedos (índice + medio extendidos; anular + meñique doblados) -> SONIDO.
+ * - Cuernitos (índice + meñique extendidos; medio + anular doblados) -> LUZ.
+ * - Solo índice extendido -> dirección arriba/abajo/izquierda/derecha según mano (Izq = vehículo, Der = garra).
  */
 export function evaluateGestures({
     hands = [],
@@ -111,7 +139,6 @@ export function evaluateGestures({
     const leftHands = hands.filter(h => h.hand === 'Left');
     const rightHands = hands.filter(h => h.hand === 'Right');
 
-    // Si hay manos sin lateralidad clara o duplicadas de la misma mano -> ambigüedad
     if (leftHands.length > 1 || rightHands.length > 1 || hands.some(h => h.hand !== 'Left' && h.hand !== 'Right')) {
         return {
             gesture: 'AMBIGUOUS',
@@ -122,30 +149,31 @@ export function evaluateGestures({
         };
     }
 
-    const leftMetrics = leftHands[0] ? extractHandMetrics(leftHands[0].landmarks) : null;
-    const rightMetrics = rightHands[0] ? extractHandMetrics(rightHands[0].landmarks) : null;
-
-    const isLeftFist = Boolean(leftMetrics && leftMetrics.fingersFlexed >= 4 && leftMetrics.curlScore >= config.FIST_CURL_THRESHOLD);
-    const isRightFist = Boolean(rightMetrics && rightMetrics.fingersFlexed >= 4 && rightMetrics.curlScore >= config.FIST_CURL_THRESHOLD);
-
-    // Regla de seguridad prioritaria: ambos puños -> DETENER inmediato
-    if (isLeftFist && isRightFist) {
-        return {
-            gesture: 'BOTH_FISTS',
-            commandKey: 'DETENER',
-            ambiguous: false,
-            heuristicScore: Number(((leftMetrics.curlScore + rightMetrics.curlScore) / 2).toFixed(2)),
-            details: { left: leftMetrics, right: rightMetrics }
-        };
-    }
+    const leftMetrics = leftHands[0] ? extractHandMetrics(leftHands[0].landmarks, config) : null;
+    const rightMetrics = rightHands[0] ? extractHandMetrics(rightHands[0].landmarks, config) : null;
 
     const leftCandidate = leftMetrics
-        ? classifyLeftHand(leftMetrics, calibration.Left, config, previousGesture)
+        ? classifySingleHand('Left', leftMetrics, calibration.Left, config, previousGesture)
         : { gesture: 'NEUTRAL', score: 0, ambiguous: false };
 
     const rightCandidate = rightMetrics
-        ? classifyRightHand(rightMetrics, calibration.Right, config, previousGesture)
+        ? classifySingleHand('Right', rightMetrics, calibration.Right, config, previousGesture)
         : { gesture: 'NEUTRAL', score: 0, ambiguous: false };
+
+    // Prioridad máxima: si cualquiera de las dos manos muestra palma abierta -> DETENER inmediato
+    if (leftCandidate.gesture === 'OPEN_PALM_STOP' || rightCandidate.gesture === 'OPEN_PALM_STOP') {
+        const stopScore = Math.max(
+            leftCandidate.gesture === 'OPEN_PALM_STOP' ? leftCandidate.score : 0,
+            rightCandidate.gesture === 'OPEN_PALM_STOP' ? rightCandidate.score : 0
+        );
+        return {
+            gesture: 'OPEN_PALM_STOP',
+            commandKey: 'DETENER',
+            ambiguous: false,
+            heuristicScore: Number(stopScore.toFixed(2)),
+            details: { left: leftMetrics, right: rightMetrics }
+        };
+    }
 
     if (leftCandidate.ambiguous || rightCandidate.ambiguous) {
         return {
@@ -160,7 +188,6 @@ export function evaluateGestures({
     const leftActive = leftCandidate.gesture !== 'NEUTRAL';
     const rightActive = rightCandidate.gesture !== 'NEUTRAL';
 
-    // Conflicto simultáneo entre ambas manos activas -> ambigüedad / STOP seguro
     if (leftActive && rightActive) {
         return {
             gesture: 'CONFLICT_BOTH_ACTIVE',
@@ -183,88 +210,73 @@ export function evaluateGestures({
     };
 }
 
-function classifyLeftHand(metrics, ref, config, previousGesture) {
-    // Si la mano izquierda está en puño cerrado sola, se mantiene neutral para no disparar inclinación accidental
-    if (metrics.fingersFlexed >= 4 && metrics.curlScore >= config.FIST_CURL_THRESHOLD) {
-        return { gesture: 'NEUTRAL', score: 0.9, ambiguous: false };
+function classifySingleHand(handSide, metrics, _ref, config, previousGesture) {
+    // 1. Palma abierta (los 4 dedos largos extendidos) -> DETENER
+    if (metrics.extendedCount === 4) {
+        return { gesture: 'OPEN_PALM_STOP', score: 0.95, ambiguous: false };
     }
 
-    // En vista espejo: mover/inclinar hacia la izquierda física del usuario aumenta vx en cámara
-    const deltaX = -(metrics.vx - ref.vx);
-    const deltaY = (metrics.vy - ref.vy);
+    // 2. Puño cerrado (los 4 dedos largos doblados) -> NEUTRAL (descanso)
+    if (metrics.flexedCount === 4) {
+        return { gesture: 'NEUTRAL', score: 0.92, ambiguous: false };
+    }
 
-    const enterThreshold = config.DEADZONE_XY;
-    const exitThreshold = Math.max(0.05, config.DEADZONE_XY - config.HYSTERESIS_MARGIN);
+    // 3. Cuernitos (índice + meñique extendidos, medio + anular doblados) -> LUZ
+    if (metrics.indexExtended && metrics.pinkyExtended && metrics.middleFlexed && metrics.ringFlexed) {
+        return { gesture: 'HORNS_LIGHT', score: 0.90, ambiguous: false };
+    }
 
-    const absX = Math.abs(deltaX);
-    const absY = Math.abs(deltaY);
+    // 4. Dos dedos (índice + medio extendidos, anular + meñique doblados) -> SONIDO
+    if (metrics.indexExtended && metrics.middleExtended && metrics.ringFlexed && metrics.pinkyFlexed) {
+        return { gesture: 'TWO_FINGERS_SOUND', score: 0.90, ambiguous: false };
+    }
 
-    const wasLeftTilt = previousGesture.startsWith('LEFT_TILT_');
-    const threshold = wasLeftTilt ? exitThreshold : enterThreshold;
+    // 5. Solo dedo índice extendido (medio, anular y meñique doblados) -> dirección 4 ejes
+    if (metrics.indexExtended && metrics.middleFlexed && metrics.ringFlexed && metrics.pinkyFlexed) {
+        return classifyIndexDirection(handSide, metrics, config, previousGesture);
+    }
+
+    // Posturas intermedias o no definidas -> ambigüedad (controlada por 200 ms en command-controller)
+    return { gesture: 'AMBIGUOUS', score: 0, ambiguous: true };
+}
+
+function classifyIndexDirection(handSide, metrics, config, previousGesture) {
+    // En vista espejo: apuntar a la izquierda física del usuario tiene ix > 0 en cámara, así que invertimos X
+    const dirX = -metrics.ix;
+    const dirY = metrics.iy; // < 0 es arriba, > 0 es abajo
+
+    const prefix = handSide === 'Left' ? 'LEFT_INDEX_' : 'RIGHT_INDEX_';
+    const isSameFamily = previousGesture.startsWith(prefix);
+
+    const enterThreshold = config.DEADZONE_XY ?? 0.22;
+    const exitThreshold = Math.max(0.10, enterThreshold - (config.HYSTERESIS_MARGIN ?? 0.06));
+    const threshold = isSameFamily ? exitThreshold : enterThreshold;
+
+    const absX = Math.abs(dirX);
+    const absY = Math.abs(dirY);
 
     if (absX < threshold && absY < threshold) {
-        return { gesture: 'NEUTRAL', score: 1, ambiguous: false };
+        return { gesture: 'NEUTRAL', score: 0.8, ambiguous: false };
     }
 
-    // Zona diagonal ambigua
-    if (Math.abs(absX - absY) < 0.04 && absX > enterThreshold && absY > enterThreshold) {
+    // Zona diagonal muy cerrada -> ambigua
+    if (Math.abs(absX - absY) < 0.05 && absX > enterThreshold && absY > enterThreshold) {
         return { gesture: 'AMBIGUOUS', score: 0, ambiguous: true };
     }
 
     if (absY >= absX) {
-        const gesture = deltaY < 0 ? 'LEFT_TILT_UP' : 'LEFT_TILT_DOWN';
-        return { gesture, score: Math.min(1, absY / 0.45), ambiguous: false };
-    }
-
-    const gesture = deltaX < 0 ? 'LEFT_TILT_LEFT' : 'LEFT_TILT_RIGHT';
-    return { gesture, score: Math.min(1, absX / 0.45), ambiguous: false };
-}
-
-function classifyRightHand(metrics, ref, config, previousGesture) {
-    if (metrics.fingersFlexed >= 4 && metrics.curlScore >= config.FIST_CURL_THRESHOLD) {
-        return { gesture: 'NEUTRAL', score: 0.9, ambiguous: false };
-    }
-
-    // Pinza pulgar-índice -> Claxon / Sonido
-    const pinchThreshold = previousGesture === 'RIGHT_PINCH'
-        ? config.PINCH_RATIO_THRESHOLD + config.HYSTERESIS_MARGIN
-        : config.PINCH_RATIO_THRESHOLD;
-
-    if (metrics.pinchRatio <= pinchThreshold && metrics.middleAngle > 130) {
+        const dir = dirY < 0 ? 'UP' : 'DOWN';
         return {
-            gesture: 'RIGHT_PINCH',
-            score: Math.min(1, (pinchThreshold - metrics.pinchRatio + 0.15) / 0.25),
+            gesture: `${prefix}${dir}`,
+            score: Math.min(1, absY),
             ambiguous: false
         };
     }
 
-    const deltaX = -(metrics.vx - ref.vx);
-    const deltaY = (metrics.vy - ref.vy);
-    const absX = Math.abs(deltaX);
-    const absY = Math.abs(deltaY);
-
-    const enterThreshold = config.DEADZONE_XY;
-    const exitThreshold = Math.max(0.05, config.DEADZONE_XY - config.HYSTERESIS_MARGIN);
-    const wasRightTilt = previousGesture.startsWith('RIGHT_TILT_');
-    const threshold = wasRightTilt ? exitThreshold : enterThreshold;
-
-    if (absX < threshold && absY < threshold) {
-        // Palma abierta centrada con 4 dedos bien extendidos -> Luces
-        if (metrics.fingersExtended === 4 && metrics.curlScore <= config.OPEN_HAND_CURL_THRESHOLD) {
-            return { gesture: 'RIGHT_OPEN_PALM', score: 0.85, ambiguous: false };
-        }
-        return { gesture: 'NEUTRAL', score: 1, ambiguous: false };
-    }
-
-    if (Math.abs(absX - absY) < 0.04 && absX > enterThreshold && absY > enterThreshold) {
-        return { gesture: 'AMBIGUOUS', score: 0, ambiguous: true };
-    }
-
-    if (absY >= absX) {
-        const gesture = deltaY < 0 ? 'RIGHT_TILT_UP' : 'RIGHT_TILT_DOWN';
-        return { gesture, score: Math.min(1, absY / 0.45), ambiguous: false };
-    }
-
-    const gesture = deltaX < 0 ? 'RIGHT_TILT_LEFT' : 'RIGHT_TILT_RIGHT';
-    return { gesture, score: Math.min(1, absX / 0.45), ambiguous: false };
+    const dir = dirX < 0 ? 'LEFT' : 'RIGHT';
+    return {
+        gesture: `${prefix}${dir}`,
+        score: Math.min(1, absX),
+        ambiguous: false
+    };
 }

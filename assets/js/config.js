@@ -10,11 +10,10 @@ export const CONFIG = Object.freeze({
     // Tiempos y umbrales ajustables del motor de gestos y arbitraje
     GESTURE_HOLD_MS: 250,
     LOSS_GRACE_MS: 200,
-    DEADZONE_XY: 0.14,
-    HYSTERESIS_MARGIN: 0.05,
-    PINCH_RATIO_THRESHOLD: 0.34,
-    FIST_CURL_THRESHOLD: 0.52,
-    OPEN_HAND_CURL_THRESHOLD: 0.25,
+    DEADZONE_XY: 0.22,
+    HYSTERESIS_MARGIN: 0.06,
+    FINGER_EXTENDED_ANGLE: 145,
+    FINGER_FLEXED_ANGLE: 118,
 
     // Códigos de respaldo alineados con el catálogo del vehículo
     FALLBACK_COMMANDS: Object.freeze({
@@ -32,18 +31,22 @@ export const CONFIG = Object.freeze({
         DETENER: 13
     }),
 
-    // Correspondencia inicial de gestos propuestos (Mano Izquierda = Desplazamiento, Mano Derecha = Mecánica, Ambos Puños = DETENER)
+    // Correspondencia de gestos:
+    // - Palma abierta = DETENER
+    // - Índice apuntando (Mano Izq = desplazamiento, Mano Der = garra/rotación)
+    // - 2 dedos (índice + medio) = SONIDO
+    // - Cuernitos (índice + meñique) = LUZ
     GESTURE_TO_KEY: Object.freeze({
-        BOTH_FISTS: 'DETENER',
-        LEFT_TILT_UP: 'ADELANTE',
-        LEFT_TILT_DOWN: 'ATRAS',
-        LEFT_TILT_LEFT: 'GIRO_IZQUIERDA',
-        LEFT_TILT_RIGHT: 'GIRO_DERECHA',
-        RIGHT_TILT_UP: 'GARRA_ARRIBA',
-        RIGHT_TILT_DOWN: 'GARRA_ABAJO',
-        RIGHT_TILT_LEFT: 'IZQUIERDA',
-        RIGHT_TILT_RIGHT: 'DERECHA',
-        RIGHT_PINCH: 'SONIDO',
-        RIGHT_OPEN_PALM: 'LUZ'
+        OPEN_PALM_STOP: 'DETENER',
+        LEFT_INDEX_UP: 'ADELANTE',
+        LEFT_INDEX_DOWN: 'ATRAS',
+        LEFT_INDEX_LEFT: 'GIRO_IZQUIERDA',
+        LEFT_INDEX_RIGHT: 'GIRO_DERECHA',
+        RIGHT_INDEX_UP: 'GARRA_ARRIBA',
+        RIGHT_INDEX_DOWN: 'GARRA_ABAJO',
+        RIGHT_INDEX_LEFT: 'IZQUIERDA',
+        RIGHT_INDEX_RIGHT: 'DERECHA',
+        TWO_FINGERS_SOUND: 'SONIDO',
+        HORNS_LIGHT: 'LUZ'
     })
 });
