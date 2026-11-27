@@ -9,12 +9,12 @@ export const CONFIG = Object.freeze({
     WS_MAX_RECONNECT_ATTEMPTS: 8,
 
     // Tiempos y umbrales ajustables del motor de gestos y arbitraje
-    GESTURE_HOLD_MS: 250,
-    LOSS_GRACE_MS: 200,
-    DEADZONE_XY: 0.22,
+    GESTURE_HOLD_MS: 220,
+    LOSS_GRACE_MS: 220,
+    DEADZONE_XY: 0.20,
     HYSTERESIS_MARGIN: 0.06,
-    FINGER_EXTENDED_ANGLE: 145,
-    FINGER_FLEXED_ANGLE: 118,
+    FINGER_EXTENDED_ANGLE: 135,
+    FINGER_FLEXED_ANGLE: 128,
 
     // Códigos de respaldo alineados con el catálogo del vehículo
     FALLBACK_COMMANDS: Object.freeze({
@@ -37,8 +37,8 @@ export const CONFIG = Object.freeze({
     // - Palma abierta = DETENER
     // - Índice apuntando (Mano Izq = desplazamiento, Mano Der = garra/rotación)
     // - 2 dedos (índice + medio) = SONIDO
-    // - 3 dedos (índice + medio + anular) = DEMO
-    // - Cuernitos (índice + meñique) = LUZ
+    // - Rock / cuernitos Mano Izquierda = DEMO
+    // - Rock / cuernitos Mano Derecha = LUZ
     GESTURE_TO_KEY: Object.freeze({
         OPEN_PALM_STOP: 'DETENER',
         LEFT_INDEX_UP: 'ADELANTE',
@@ -50,7 +50,7 @@ export const CONFIG = Object.freeze({
         RIGHT_INDEX_LEFT: 'IZQUIERDA',
         RIGHT_INDEX_RIGHT: 'DERECHA',
         TWO_FINGERS_SOUND: 'SONIDO',
-        THREE_FINGERS_DEMO: 'DEMO',
-        HORNS_LIGHT: 'LUZ'
+        LEFT_HORNS_DEMO: 'DEMO',
+        RIGHT_HORNS_LIGHT: 'LUZ'
     })
 });

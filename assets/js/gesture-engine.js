@@ -47,18 +47,18 @@ export function extractHandMetrics(landmarks, config = CONFIG) {
     const ringAngle = angleBetween(landmarks[13], landmarks[14], landmarks[16]);
     const pinkyAngle = angleBetween(landmarks[17], landmarks[18], landmarks[20]);
 
-    const extAngle = config.FINGER_EXTENDED_ANGLE ?? 145;
-    const flexAngle = config.FINGER_FLEXED_ANGLE ?? 118;
+    const extAngle = config.FINGER_EXTENDED_ANGLE ?? 135;
+    const flexAngle = config.FINGER_FLEXED_ANGLE ?? 128;
 
-    const indexExtended = indexAngle >= extAngle && dist2D(wrist, indexTip) > dist2D(wrist, landmarks[6]);
-    const middleExtended = middleAngle >= extAngle && dist2D(wrist, landmarks[12]) > dist2D(wrist, landmarks[10]);
-    const ringExtended = ringAngle >= extAngle && dist2D(wrist, landmarks[16]) > dist2D(wrist, landmarks[14]);
-    const pinkyExtended = pinkyAngle >= extAngle && dist2D(wrist, landmarks[20]) > dist2D(wrist, landmarks[18]);
+    const indexExtended = indexAngle >= extAngle && dist2D(wrist, indexTip) > dist2D(wrist, landmarks[5]) * 0.95;
+    const middleExtended = middleAngle >= extAngle && dist2D(wrist, landmarks[12]) > dist2D(wrist, landmarks[9]) * 0.95;
+    const ringExtended = ringAngle >= extAngle && dist2D(wrist, landmarks[16]) > dist2D(wrist, landmarks[13]) * 0.95;
+    const pinkyExtended = pinkyAngle >= extAngle && dist2D(wrist, landmarks[20]) > dist2D(wrist, landmarks[17]) * 0.95;
 
-    const indexFlexed = indexAngle <= flexAngle;
-    const middleFlexed = middleAngle <= flexAngle;
-    const ringFlexed = ringAngle <= flexAngle;
-    const pinkyFlexed = pinkyAngle <= flexAngle;
+    const indexFlexed = indexAngle <= flexAngle || !indexExtended;
+    const middleFlexed = middleAngle <= flexAngle || !middleExtended;
+    const ringFlexed = ringAngle <= flexAngle || !ringExtended;
+    const pinkyFlexed = pinkyAngle <= flexAngle || !pinkyExtended;
 
     const extendedCount = [indexExtended, middleExtended, ringExtended, pinkyExtended].filter(Boolean).length;
     const flexedCount = [indexFlexed, middleFlexed, ringFlexed, pinkyFlexed].filter(Boolean).length;
@@ -116,9 +116,10 @@ export function calibrateFromHands(hands, currentCalibration = createNeutralCali
  * Reglas:
  * - Palma abierta (4 dedos largos extendidos) -> DETENER prioritario.
  * - Puño cerrado -> NEUTRAL (reposo).
- * - 3 dedos (índice + medio + anular extendidos; meñique doblado) -> DEMO.
+ * - Rock / cuernitos (índice + meñique extendidos; medio + anular doblados):
+ *     * Mano Izquierda -> DEMO
+ *     * Mano Derecha -> LUZ
  * - 2 dedos (índice + medio extendidos; anular + meñique doblados) -> SONIDO.
- * - Cuernitos (índice + meñique extendidos; medio + anular doblados) -> LUZ.
  * - Solo índice extendido -> dirección arriba/abajo/izquierda/derecha según mano (Izq = vehículo, Der = garra).
  */
 export function evaluateGestures({
@@ -222,27 +223,25 @@ function classifySingleHand(handSide, metrics, _ref, config, previousGesture) {
         return { gesture: 'NEUTRAL', score: 0.92, ambiguous: false };
     }
 
-    // 3. Cuernitos (índice + meñique extendidos, medio + anular doblados) -> LUZ
+    // 3. Rock / cuernitos (índice + meñique extendidos, medio + anular doblados)
+    // Mano izquierda -> DEMO | Mano derecha -> LUZ
     if (metrics.indexExtended && metrics.pinkyExtended && metrics.middleFlexed && metrics.ringFlexed) {
-        return { gesture: 'HORNS_LIGHT', score: 0.90, ambiguous: false };
+        return handSide === 'Left'
+            ? { gesture: 'LEFT_HORNS_DEMO', score: 0.92, ambiguous: false }
+            : { gesture: 'RIGHT_HORNS_LIGHT', score: 0.92, ambiguous: false };
     }
 
-    // 4. Tres dedos (índice + medio + anular extendidos, meñique doblado) -> DEMO
-    if (metrics.indexExtended && metrics.middleExtended && metrics.ringExtended && metrics.pinkyFlexed) {
-        return { gesture: 'THREE_FINGERS_DEMO', score: 0.90, ambiguous: false };
-    }
-
-    // 5. Dos dedos (índice + medio extendidos, anular + meñique doblados) -> SONIDO
+    // 4. Dos dedos (índice + medio extendidos, anular + meñique doblados) -> SONIDO
     if (metrics.indexExtended && metrics.middleExtended && metrics.ringFlexed && metrics.pinkyFlexed) {
         return { gesture: 'TWO_FINGERS_SOUND', score: 0.90, ambiguous: false };
     }
 
-    // 6. Solo dedo índice extendido (medio, anular y meñique doblados) -> dirección 4 ejes
+    // 5. Solo dedo índice extendido (medio, anular y meñique doblados) -> dirección 4 ejes
     if (metrics.indexExtended && metrics.middleFlexed && metrics.ringFlexed && metrics.pinkyFlexed) {
         return classifyIndexDirection(handSide, metrics, config, previousGesture);
     }
 
-    // Posturas intermedias o no definidas -> ambigüedad (controlada por 200 ms en command-controller)
+    // Posturas intermedias o no definidas -> ambigüedad (controlada por 220 ms en command-controller)
     return { gesture: 'AMBIGUOUS', score: 0, ambiguous: true };
 }
 
@@ -253,8 +252,8 @@ function classifyIndexDirection(handSide, metrics, config, previousGesture) {
     const prefix = handSide === 'Left' ? 'LEFT_INDEX_' : 'RIGHT_INDEX_';
     const isSameFamily = previousGesture.startsWith(prefix);
 
-    const enterThreshold = config.DEADZONE_XY ?? 0.22;
-    const exitThreshold = Math.max(0.10, enterThreshold - (config.HYSTERESIS_MARGIN ?? 0.06));
+    const enterThreshold = config.DEADZONE_XY ?? 0.20;
+    const exitThreshold = Math.max(0.08, enterThreshold - (config.HYSTERESIS_MARGIN ?? 0.06));
     const threshold = isSameFamily ? exitThreshold : enterThreshold;
 
     const absX = Math.abs(dirX);
@@ -264,7 +263,7 @@ function classifyIndexDirection(handSide, metrics, config, previousGesture) {
         return { gesture: 'NEUTRAL', score: 0.8, ambiguous: false };
     }
 
-    if (Math.abs(absX - absY) < 0.05 && absX > enterThreshold && absY > enterThreshold) {
+    if (Math.abs(absX - absY) < 0.04 && absX > enterThreshold && absY > enterThreshold) {
         return { gesture: 'AMBIGUOUS', score: 0, ambiguous: true };
     }
 
